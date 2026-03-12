@@ -1,0 +1,54 @@
+#!/usr/bin/env node
+
+/**
+ * Module dependencies.
+ */
+
+var app = require('../app');
+var http = require('http');
+
+/**
+ * PORT SERVER
+ */
+
+var port = process.env.PORT || 3000;
+app.set('port', port);
+
+/**
+ * Create HTTP server
+ */
+
+var server = http.createServer(app);
+
+/**
+ * Start server
+ */
+
+server.listen(port, () => {
+  console.log('🚀 Server running at: http://localhost:' + port);
+});
+
+/**
+ * Error handler
+ */
+
+server.on('error', function (error) {
+  if (error.syscall !== 'listen') {
+    throw error;
+  }
+
+  switch (error.code) {
+    case 'EACCES':
+      console.error('❌ Port requires elevated privileges');
+      process.exit(1);
+      break;
+
+    case 'EADDRINUSE':
+      console.error('❌ Port is already in use');
+      process.exit(1);
+      break;
+
+    default:
+      throw error;
+  }
+});
