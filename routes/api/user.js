@@ -20,6 +20,7 @@ router.post('/dia-chi', auth.xacThuc, ctrl.themDiaChi);
 router.put('/dia-chi/:id', auth.xacThuc, ctrl.suaDiaChi);
 router.put('/dia-chi/:id/mac-dinh', auth.xacThuc, ctrl.datMacDinh);
 router.delete('/dia-chi/:id', auth.xacThuc, ctrl.xoaDiaChi);
+router.get('/dia-chi/:id', auth.xacThuc, ctrl.layDiaChiTheoId);
 
 // ── YÊU THÍCH ──────────────────────────────
 router.get('/yeu-thich', auth.xacThuc, ctrl.layYeuThich);
@@ -28,6 +29,8 @@ router.delete('/yeu-thich/:bienTheId', auth.xacThuc, ctrl.xoaYeuThich);
 
 // ── ĐƠN HÀNG ───────────────────────────────
 router.get('/don-hang', auth.xacThuc, ctrl.lichSuDonHang);
+router.get('/don-hang/:id', auth.xacThuc, ctrl.chiTietDonHang);
+router.put('/don-hang/:id/huy', auth.xacThuc, ctrl.huyDonHang);
 
 // ── ĐIỂM ───────────────────────────────────
 router.get('/diem-tich-luy', auth.xacThuc, ctrl.xemDiemTichLuy);
