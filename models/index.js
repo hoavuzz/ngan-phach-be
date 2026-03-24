@@ -2,7 +2,7 @@ const {
   Sequelize
 } = require('sequelize');
 
-const sequelize = new Sequelize('ngan_phach', 'root', '04102005', {
+const sequelize = new Sequelize('ngan_phach', 'root', '', {
   host: 'localhost',
   dialect: 'mysql',
   timezone: '+07:00',

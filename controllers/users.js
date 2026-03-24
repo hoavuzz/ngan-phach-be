@@ -4,9 +4,14 @@ const {
   NguoiDung,
   DiaChiGiaoHang,
   DonHang,
+  DonHangChiTiet,
   SanPhamBienThe,
   SanPham,
+  SanPhamHinhAnh,
   LoginLog
+} = require('../models');
+const {
+  sequelize
 } = require('../models');
 const {
   Op
@@ -655,14 +660,20 @@ exports.xoaYeuThich = async (req, res) => {
 // LỊCH SỬ ĐƠN HÀNG (xem nhanh trong profile)
 // ────────────────────────────────────────────────────────────────
 
-// GET /api/users/don-hang
+// GET /api/users/don-hang - Lấy danh sách đơn hàng
 exports.lichSuDonHang = async (req, res) => {
   try {
     const {
       trang = 1, gioiHan = 5, trangThai
     } = req.query;
+
+    // Lấy userId từ req.user (đã xác thực)
+    const userId = req.user.id;
+
+    console.log(`📦 Lấy đơn hàng cho user: ${userId}`);
+
     const where = {
-      nguoiDungId: req.user.id
+      nguoiDungId: userId
     };
     if (trangThai) where.trangThai = trangThai;
 
@@ -686,6 +697,229 @@ exports.lichSuDonHang = async (req, res) => {
       data: rows
     });
   } catch (err) {
+    console.error('Lỗi lịch sử đơn hàng:', err);
+    res.status(500).json({
+      message: 'Lỗi server',
+      error: err.message
+    });
+  }
+};
+
+// PUT /api/users/don-hang/:id/huy - Hủy đơn hàng
+exports.huyDonHang = async (req, res) => {
+  try {
+    const {
+      id
+    } = req.params;
+    const userId = req.user.id;
+    const lyDoHuy = req.body.lyDoHuy || 'Khách hàng hủy';
+
+    console.log(`🗑️ Hủy đơn hàng ${id} của user ${userId}`);
+
+    // Kiểm tra đơn hàng
+    const donHang = await DonHang.findOne({
+      where: {
+        id: id,
+        nguoiDungId: userId
+      }
+    });
+
+    if (!donHang) {
+      return res.status(404).json({
+        message: 'Không tìm thấy đơn hàng'
+      });
+    }
+
+    if (donHang.trangThai !== 'cho_xac_nhan') {
+      return res.status(400).json({
+        message: 'Chỉ có thể hủy đơn hàng khi đang ở trạng thái chờ xác nhận'
+      });
+    }
+
+    // Cập nhật trạng thái
+    await donHang.update({
+      trangThai: 'da_huy',
+      lyDoHuy: lyDoHuy
+    });
+
+    res.json({
+      success: true,
+      message: 'Hủy đơn hàng thành công'
+    });
+  } catch (err) {
+    console.error('❌ Lỗi hủy đơn hàng:', err);
+    res.status(500).json({
+      message: 'Lỗi server',
+      error: err.message
+    });
+  }
+};
+
+// GET /api/users/don-hang/:id - Lấy chi tiết đơn hàng
+exports.chiTietDonHang = async (req, res) => {
+  try {
+    const {
+      id
+    } = req.params;
+
+    // Lấy userId từ req.user (đã xác thực)
+    const userId = req.user.id;
+
+    console.log(`🔍 Lấy chi tiết đơn hàng ${id} của user ${userId}`);
+
+    // 1. Lấy thông tin đơn hàng
+    const donHang = await DonHang.findOne({
+      where: {
+        id: id,
+        nguoiDungId: userId
+      },
+      raw: true
+    });
+
+    if (!donHang) {
+      return res.status(404).json({
+        message: 'Không tìm thấy đơn hàng'
+      });
+    }
+
+    // 2. Lấy thông tin địa chỉ (chỉ lấy của user hiện tại)
+    let diaChi = null;
+    if (donHang.diaChiId) {
+      diaChi = await DiaChiGiaoHang.findOne({
+        where: {
+          id: donHang.diaChiId,
+          nguoiDungId: userId // Đảm bảo địa chỉ thuộc về user này
+        }
+      });
+    }
+
+    // 3. Lấy chi tiết sản phẩm kèm hình ảnh
+    const chiTietRaw = await sequelize.query(`
+      SELECT 
+        dc.*,
+        bt.id as bienThe_id,
+        bt.tenBienThe,
+        bt.giaBan,
+        bt.giaKhuyenMai,
+        sp.id as sanPham_id,
+        sp.tenSanPham,
+        ha.duongDan as hinhAnh
+      FROM donhang_chitiet dc
+      LEFT JOIN sanpham_bienthe bt ON dc.bienTheId = bt.id
+      LEFT JOIN sanpham sp ON bt.sanPhamId = sp.id
+      LEFT JOIN sanpham_hinhanh ha ON sp.id = ha.sanPhamId AND ha.anhChinh = 1
+      WHERE dc.donHangId = :donHangId
+    `, {
+      replacements: {
+        donHangId: id
+      },
+      type: sequelize.QueryTypes.SELECT
+    });
+
+    console.log('📦 Chi tiết sản phẩm:', chiTietRaw.length, 'sản phẩm');
+
+    // Format lại dữ liệu địa chỉ
+    const diaChiData = diaChi ? {
+      id: diaChi.id,
+      hoTen: diaChi.hoTenNguoiNhan,
+      soDienThoai: diaChi.soDienThoai,
+      diaChiChiTiet: diaChi.diaChiChiTiet,
+      phuongXa: diaChi.phuongXa,
+      quanHuyen: diaChi.quanHuyen,
+      tinhThanh: diaChi.thanhPho,
+      quocGia: diaChi.quocGia
+    } : null;
+
+    // Format lại chi tiết sản phẩm cho FE
+    const chiTietData = chiTietRaw.map(item => ({
+      id: item.id,
+      donHangId: item.donHangId,
+      bienTheId: item.bienTheId,
+      soLuong: item.soLuong,
+      giaBanLucMua: item.giaBanLucMua,
+      giaKhuyenMaiLucMua: item.giaKhuyenMaiLucMua,
+      thanhTien: item.thanhTien,
+      bienThe: item.bienThe_id ? {
+        id: item.bienThe_id,
+        tenBienThe: item.tenBienThe,
+        giaBan: item.giaBan,
+        giaKhuyenMai: item.giaKhuyenMai,
+        sanPham: item.sanPham_id ? {
+          id: item.sanPham_id,
+          tenSanPham: item.tenSanPham,
+          hinhAnh: item.hinhAnh || 'https://via.placeholder.com/80'
+        } : null
+      } : null
+    }));
+
+    // Gộp dữ liệu
+    const result = {
+      id: donHang.id,
+      maDonHang: donHang.maDonHang,
+      tongTien: donHang.tongTien,
+      trangThai: donHang.trangThai,
+      trangThaiThanhToan: donHang.trangThaiThanhToan,
+      ngayDatHang: donHang.ngayDatHang,
+      diaChiId: donHang.diaChiId,
+      phiVanChuyen: donHang.phiVanChuyen,
+      ghiChu: donHang.ghiChu,
+      diaChi: diaChiData,
+      chiTiet: chiTietData
+    };
+
+    console.log('✅ Kết quả trả về cho user:', userId);
+    res.json(result);
+  } catch (err) {
+    console.error('❌ LỖI CHI TIẾT ĐƠN HÀNG:', err);
+    res.status(500).json({
+      message: 'Lỗi server',
+      error: err.message,
+      stack: err.stack
+    });
+  }
+};
+
+// GET /api/users/dia-chi/:id - Lấy thông tin địa chỉ theo ID
+exports.layDiaChiTheoId = async (req, res) => {
+  try {
+    const {
+      id
+    } = req.params;
+
+    // Lấy userId từ req.user (đã xác thực)
+    const userId = req.user.id;
+
+    console.log(`📍 Lấy địa chỉ ${id} của user ${userId}`);
+
+    const diaChi = await DiaChiGiaoHang.findOne({
+      where: {
+        id: id,
+        nguoiDungId: userId
+      }
+    });
+
+    if (!diaChi) {
+      return res.status(404).json({
+        message: 'Không tìm thấy địa chỉ'
+      });
+    }
+
+    // Chuyển đổi tên field cho FE
+    const result = {
+      id: diaChi.id,
+      hoTen: diaChi.hoTenNguoiNhan,
+      soDienThoai: diaChi.soDienThoai,
+      diaChiChiTiet: diaChi.diaChiChiTiet,
+      phuongXa: diaChi.phuongXa,
+      quanHuyen: diaChi.quanHuyen,
+      tinhThanh: diaChi.thanhPho,
+      quocGia: diaChi.quocGia,
+      macDinh: diaChi.macDinh
+    };
+
+    res.json(result);
+  } catch (err) {
+    console.error('❌ Lỗi lấy địa chỉ:', err);
     res.status(500).json({
       message: 'Lỗi server',
       error: err.message
